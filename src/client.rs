@@ -9,15 +9,21 @@
 //! `RSET` (section 4.1.1.5), so the session carries the next. The session
 //! says `QUIT` when it is let go. Until 2026-10-21 every message connected,
 //! greeted, said `EHLO` and `QUIT` of its own.
+//!
+//! The message's `DATA` is dot-stuffed as the Message is read, a piece at
+//! a time, never gathered (open problem 38, 2026-12-02); one whose Message
+//! could not be read whole is cut off with its connection before its
+//! terminator, so the relay keeps nothing of it.
 
-use std::io::{BufReader, Write};
-use std::net::TcpStream;
+use std::io::{BufReader, BufWriter, Write};
+use std::net::{Shutdown, TcpStream};
 use std::time::Duration;
 
-use transport::Pooled;
 use transport::error::{Result, classify, protocol_error};
 use transport::pool::quiet;
 use transport::socket;
+use transport::stuffed::Stuffing;
+use transport::{Outgoing, Pooled};
 
 use super::session::{expect, judged, say};
 
@@ -91,19 +97,22 @@ impl Session {
         })
     }
 
-    /// Relay `bytes` from `from` to `recipient` as one mail transaction:
-    /// `Ok(Ok(()))` where the server took it, `Ok(Err(refusal))` where it
-    /// answered a step with a refusal — retryable on a `4xx`, permanent on
-    /// a `5xx` — and the session is kept for the next.
+    /// Relay `outgoing` from `from` to `recipient` as one mail transaction,
+    /// its `DATA` written as it is read: `Ok(Ok(()))` where the server took
+    /// it, `Ok(Err(refusal))` where it answered a step with a refusal —
+    /// retryable on a `4xx`, permanent on a `5xx` — and the session is kept
+    /// for the next.
     ///
     /// # Errors
     ///
-    /// Where the session broke: the relay closed it or stopped answering.
+    /// Where the session broke: the relay closed it or stopped answering,
+    /// or the Message could not be read whole, and the session was cut off
+    /// before its terminator.
     pub fn deliver(
         &mut self,
         from: &str,
         recipient: &Recipient,
-        bytes: &[u8],
+        outgoing: &Outgoing<'_>,
     ) -> Result<Result<()>> {
         let steps = [
             (format!("MAIL FROM:<{from}>"), 250, "MAIL FROM"),
@@ -116,7 +125,14 @@ impl Session {
                 return Ok(Err(self.reset(refused)));
             }
         }
-        body(&mut self.writer, bytes)?;
+        if let Err(broken) = body(&mut self.writer, outgoing) {
+            // A DATA that never ends is no message (RFC 5321 section 3.8),
+            // and whatever is said after it — a QUIT — would be read as
+            // part of it: the session is cut off where it broke.
+            drop(self.writer.shutdown(Shutdown::Both));
+            self.open = false;
+            return Err(broken);
+        }
         // The transaction ends here, whatever the answer: the next goes
         // straight on with its `MAIL FROM`.
         judged(&mut self.reader, 250, "the end of data")
@@ -141,10 +157,14 @@ impl Drop for Session {
 }
 
 /// The message itself as one dot-stuffed block, bytes as they are, the
-/// terminator after (`transport::stuffed`, since 2026-09-10).
-fn body(stream: &mut impl Write, bytes: &[u8]) -> Result<()> {
-    stream
-        .write_all(&transport::stuffed::stuff(bytes))
+/// terminator after (`transport::stuffed`, since 2026-09-10), stuffed as
+/// the Message is read, a piece at a time (since 2026-12-02).
+fn body(stream: &mut impl Write, outgoing: &Outgoing<'_>) -> Result<()> {
+    let mut stuffing = Stuffing::new(BufWriter::new(stream));
+    outgoing.write_to(&mut stuffing)?;
+    stuffing
+        .end()
+        .and_then(|mut buffered| buffered.flush())
         .map_err(|e| classify("writing the message data", &e))
 }
 
@@ -180,7 +200,8 @@ mod tests {
     #[test]
     fn the_body_is_one_block_ended_by_the_terminator() {
         let mut written = Vec::new();
-        body(&mut written, b"Subject: one\r\n\r\nhello").expect("written");
+        let message = Outgoing::held(b"Subject: one\r\n\r\nhello");
+        body(&mut written, &message).expect("written");
 
         assert_eq!(written, b"Subject: one\r\n\r\nhello\r\n.\r\n");
     }
@@ -188,8 +209,33 @@ mod tests {
     #[test]
     fn a_leading_period_is_stuffed_so_it_does_not_end_the_message() {
         let mut written = Vec::new();
-        body(&mut written, b"one\r\n.hidden").expect("written");
+        body(&mut written, &Outgoing::held(b"one\r\n.hidden")).expect("written");
 
         assert_eq!(written, b"one\r\n..hidden\r\n.\r\n");
+    }
+
+    #[test]
+    fn a_line_straddling_two_pieces_and_a_period_opening_a_piece_are_stuffed_as_whole() {
+        // Open problem 38, 2026-12-02: the DATA is stuffed as the Message
+        // is read, in the pieces a streamed body is written on in
+        // (`transport::outgoing`), and the line is carried across them.
+        const PIECE: usize = 8 * 1024;
+        let cuts: [(usize, &[u8]); 2] = [
+            (PIECE - 1, b"\r\n.straddles"),
+            (PIECE - 2, b"\r\n.opens the second piece"),
+        ];
+        for (at, cut) in cuts {
+            let mut bytes = vec![b'x'; at];
+            bytes.extend_from_slice(cut);
+            bytes.extend(vec![b'y'; PIECE]);
+            let read = bytes.clone();
+            let streamed = Outgoing::new(bytes.len() as u64, move || {
+                Ok(Box::new(std::io::Cursor::new(read.clone())))
+            });
+            let mut written = Vec::new();
+            body(&mut written, &streamed).expect("written");
+            assert!(written[at..].starts_with(b"\r\n.."), "cut at {at}");
+            assert!(written == transport::stuffed::stuff(&bytes), "cut at {at}");
+        }
     }
 }

@@ -169,22 +169,23 @@ impl Transport for SmtpTransport {
     }
 
     fn sending(&self) -> transport::Sending {
-        transport::Sending::Gathered("the DATA block is dot-stuffed whole")
+        transport::Sending::Streamed(
+            "the DATA block is dot-stuffed as the body is read, a line across two pieces carried",
+        )
     }
 
     /// One mail transaction on the session kept with the relay, or a new
     /// one greeted for it, to the mailbox `target` names, or the Location's
-    /// `to` where it names none. A refusal the relay answered fails the
-    /// send — retryable on a `4xx`, permanent on a `5xx` — and keeps the
-    /// session.
+    /// `to` where it names none, its `DATA` stuffed as the Message is read.
+    /// A refusal the relay answered fails the send — retryable on a `4xx`,
+    /// permanent on a `5xx` — and keeps the session.
     fn send_from(&self, target: &str, outgoing: transport::Outgoing<'_>) -> Result<()> {
-        let bytes: &[u8] = &outgoing.gather()?;
         let recipient = Recipient::parse(destination::named(target).unwrap_or(&self.to))?;
         let address = with_default_port(&self.relay, 25);
         self.sessions.exchange(
             address.as_str(),
             || Session::open(&address, self.timeout),
-            |session| session.deliver(&self.from, &recipient, bytes),
+            |session| session.deliver(&self.from, &recipient, &outgoing),
         )?
     }
 }
