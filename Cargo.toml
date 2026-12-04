@@ -3,7 +3,7 @@ name = "xmip-core-transport-smtp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-transport-smtp"
+repository = "https://github.com/xmip-io/xmip-core-transport-smtp"
 description = "SMTP transport: one mail body is one Stream, the envelope is addressing. A xmip-core-transport technology."
 publish.workspace = true
 

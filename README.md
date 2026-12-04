@@ -1,7 +1,7 @@
 # xmip-core-transport-smtp
 
 SMTP transport: one mail body is one Stream, the envelope is addressing. A technology of
-[xmip-core-transport](https://github.com/IlleNilsson/xmip-core-transport), which
+[xmip-core-transport](https://github.com/xmip-io/xmip-core-transport), which
 owns the direction-neutral `Transport` trait this crate implements (ADR-0010).
 
 Lifted out of the capability crate on 2026-09-07, where it had lived as
@@ -9,7 +9,7 @@ Lifted out of the capability crate on 2026-09-07, where it had lived as
 the trait, the error vocabulary and the shared wire helpers; nothing in it names
 a protocol. The head a line-oriented protocol reads — lines, then a blank
 line — left it on 2026-09-25 for `net::head` in
-[xmip-core-library-net](https://github.com/IlleNilsson/xmip-core-library-net).
+[xmip-core-library-net](https://github.com/xmip-io/xmip-core-library-net).
 Each command and reply line is read there too (`net::read::line`, under its
 ceiling, refused where it is not UTF-8), and a reply's code (`net::reply`);
 until 2026-09-27 this crate read both itself, the code without its range.
@@ -31,4 +31,4 @@ What a Location of this technology is configured with is two `const`s in its `de
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`.
+`xmip-io/.github@v1`.
