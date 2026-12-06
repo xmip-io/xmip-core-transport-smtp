@@ -23,8 +23,9 @@
 //!
 //! **A message is taken only after the runtime's whole receive cycle.** The
 //! client waits for the reply to the end of its `DATA`: `250` on
-//! `Accepted`, `451` on `Refused` — a temporary failure, so it keeps the
-//! message and sends it again.
+//! `Accepted`; on `Refused` a permanent `550` or `554` it does not retry;
+//! `451` on `Failed` — a temporary failure, so it keeps the message and
+//! sends it again.
 //!
 //! **Built with its `declaration` feature alone** the crate is
 //! [`declaration`].
@@ -159,8 +160,8 @@ impl Transport for SmtpTransport {
     /// One message, from a new client on the listener its open
     /// bound and kept, or the next from a client kept connected. Its
     /// client waits for the reply to the end of its `DATA` until the
-    /// verdict: `250` on `Accepted`, `451` on `Refused`
-    /// ([`receiving`]).
+    /// verdict: `250` on `Accepted`, `550` or `554` on `Refused`, `451` on
+    /// `Failed` ([`receiving`]).
     fn receive_up_to(&self, _most: usize) -> Result<Vec<Arrived>> {
         let arrived = self
             .serving
