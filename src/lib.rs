@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 // It reads bytes a Party sent: SMTP commands, replies and message data.
-#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
+#![cfg_attr(
+    not(test),
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
+)]
 
 //! Streams that arrive as mail. One message body is one Stream.
 //!

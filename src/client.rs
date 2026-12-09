@@ -177,10 +177,6 @@ fn body(stream: &mut impl Write, outgoing: &Outgoing<'_>) -> Result<()> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "a test indexes what it built: a panic there is the test's failure"
-)]
 mod tests {
     use super::*;
 
