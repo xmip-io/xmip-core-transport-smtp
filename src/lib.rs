@@ -278,18 +278,12 @@ mod tests {
 
     #[test]
     fn smtp_declares_its_settings_and_reads_through_them() {
-        use xcore::settings::Given;
-        assert_eq!(SmtpTransport::SETTINGS.problems(), Vec::<String>::new());
+        use xcore::settings::given;
+        SmtpTransport::SETTINGS.assert_sound();
         let given = [
-            (
-                "from".to_string(),
-                Given::Text("xmip@example.com".to_string()),
-            ),
-            (
-                "to".to_string(),
-                Given::Text("orders@example.com".to_string()),
-            ),
-            ("timeout".to_string(), Given::Text("2s".to_string())),
+            given("from", "xmip@example.com"),
+            given("to", "orders@example.com"),
+            given("timeout", "2s"),
         ];
         let sending = SmtpTransport::open("relay:25", Applies::Send, &given).expect("sending");
         assert_eq!(
@@ -317,11 +311,13 @@ mod tests {
     /// was refused as no mailbox.
     #[test]
     fn a_send_location_sends_to_the_mailbox_its_to_names() {
-        use xcore::settings::Given;
+        use xcore::settings::given;
         let far = SmtpTransport::loopback().far_end().expect("a far end");
         let address = format!("smtp://{}", far.address());
-        let given = [("from", "xmip@example.com"), ("to", "orders@example.com")]
-            .map(|(name, value)| (name.to_string(), Given::Text(value.to_string())));
+        let given = [
+            given("from", "xmip@example.com"),
+            given("to", "orders@example.com"),
+        ];
         let sending = SmtpTransport::open(&address, Applies::Send, &given)
             .expect("sending")
             .timing_out_after(LOOPBACK_TIMEOUT);
