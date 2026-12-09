@@ -64,7 +64,9 @@ use transport::loopback::{FarEnd, LOOPBACK_TIMEOUT, Loopback};
 #[cfg(feature = "default")]
 use transport::serving::Serving;
 #[cfg(feature = "default")]
-use transport::{ArrivalIdentity, Arrived, Configured, Directions, Pool, Transport};
+use transport::{
+    ArrivalIdentity, Arrived, Configured, Directions, Pool, Transport, configured::Keeping,
+};
 #[cfg(feature = "default")]
 use transport::{destination, socket};
 #[cfg(feature = "default")]
@@ -222,24 +224,14 @@ impl Configured for SmtpTransport {
         })
     }
 
-    /// Each client's turn on a Receive Location taking at most `turn`: one
-    /// command, or one message's `DATA` to its end.
-    fn turning_within(mut self, turn: Duration) -> Self {
-        self.serving = self.serving.turning_within(turn);
-        self
-    }
-
-    /// Each caller's turn on a Receive Location counted on `clock`.
-    fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {
-        self.serving = self.serving.timed_by(clock);
-        self
-    }
-
     /// The listener every receive takes from, bound where a Receive
-    /// Location listens for clients.
-    fn listening(&self) -> Result<Option<&str>> {
-        self.serving.bound(|| self.bind()).map(Some)
-    }
+    /// Location listens for clients, and each client's turn on it: one
+    /// command, or one message's `DATA` to its end.
+    const KEPT: Option<Keeping<Self>> = Some(Keeping {
+        kept: |me| &me.serving,
+        kept_mut: |me| &mut me.serving,
+        bind: Self::bind,
+    });
 }
 
 #[cfg(feature = "default")]
