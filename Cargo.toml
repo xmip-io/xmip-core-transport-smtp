@@ -36,6 +36,7 @@ net = { workspace = true, optional = true }
 default = ["declaration", "dep:context", "dep:net"]
 # The declaration alone.
 declaration = []
+
 [dev-dependencies]
 # The loopback payloads the tests drive, from the capability's test
 # support and never a production build (ADR-0044).

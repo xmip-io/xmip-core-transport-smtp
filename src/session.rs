@@ -8,21 +8,21 @@ use std::io::{BufRead, Write};
 use net::{MAX_BODY, read, reply};
 use transport::error::{Result, TransportError, classify, protocol_error};
 
-/// Write one command or reply, terminated as the protocol requires.
+/// Write one command or reply, terminated as the protocol requires, in one
+/// write: on a socket with Nagle's algorithm off, one segment, not the line
+/// and its ending apart.
 ///
 /// # Errors
 ///
 /// Where the connection could not be written to.
 pub fn say(stream: &mut impl Write, line: &str) -> Result<()> {
+    let mut said = String::with_capacity(line.len().saturating_add(2));
+    said.push_str(line);
+    said.push_str("\r\n");
     stream
-        .write_all(line.as_bytes())
-        .map_err(|e| classify("writing a line", &e))?;
-
-    stream
-        .write_all(b"\r\n")
-        .map_err(|e| classify("writing a line ending", &e))?;
-
-    stream.flush().map_err(|e| classify("flushing a line", &e))
+        .write_all(said.as_bytes())
+        .and_then(|()| stream.flush())
+        .map_err(|e| classify("writing a line", &e))
 }
 
 /// Read one reply, following continuation lines.
@@ -99,6 +99,7 @@ pub fn read_data(reader: &mut impl BufRead) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_multi_line_reply_ends_at_the_space_not_the_newline() {
@@ -120,7 +121,7 @@ mod tests {
 
     #[test]
     fn a_connection_that_closes_mid_reply_is_a_protocol_error() {
-        assert!(read_reply(&mut &b""[..]).is_err());
+        assert_matches!(read_reply(&mut &b""[..]), Err(_));
     }
 
     #[test]
