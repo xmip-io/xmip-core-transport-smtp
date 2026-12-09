@@ -16,6 +16,7 @@ use context::property::SMTP_MAIL_FROM;
 use super::session::{read_data, say};
 
 /// What one command came to.
+#[derive(Debug)]
 pub enum Next {
     /// Answered: keep reading commands.
     Continue,
@@ -137,6 +138,10 @@ fn answer(
             // A client that hangs up without waiting for the goodbye is rude,
             // not broken. The Stream already arrived, so a failed farewell must
             // not become a failed receive.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a farewell the client did not wait for is not a failed receive"
+            )]
             let _ = say(stream, "221 closing");
 
             Ok(Next::Done)
@@ -150,12 +155,10 @@ fn answer(
 fn reverse_path(command: &str) -> String {
     let after = command
         .split_once(':')
-        .map_or("", |(_, path)| path)
+        .map_or_default(|(_, path)| path)
         .trim_start();
     let path = after.split_whitespace().next().unwrap_or_default();
-    path.trim_start_matches('<')
-        .trim_end_matches('>')
-        .to_string()
+    path.trim_prefix('<').trim_suffix('>').to_string()
 }
 
 #[cfg(test)]

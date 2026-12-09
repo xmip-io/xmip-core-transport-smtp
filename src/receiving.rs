@@ -48,6 +48,7 @@ pub const fn reply(verdict: Verdict) -> &'static str {
 
 /// One client's connection, kept between its messages, each read within
 /// its turn.
+#[derive(Debug)]
 pub struct Client {
     reader: BufReader<Within>,
     writer: TcpStream,

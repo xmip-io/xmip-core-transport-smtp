@@ -71,6 +71,7 @@ use crate::client::{Recipient, Session};
 use crate::receiving::Client;
 
 #[cfg(feature = "default")]
+#[derive(Debug)]
 pub struct SmtpTransport {
     bind: String,
     relay: String,

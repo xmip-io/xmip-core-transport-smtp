@@ -39,7 +39,7 @@ impl Recipient {
     ///
     /// Where the target is not a mailbox. `mailto:` is optional; an `@` is not.
     pub fn parse(target: &str) -> Result<Self> {
-        let mailbox = target.strip_prefix("mailto:").unwrap_or(target);
+        let mailbox = target.trim_prefix("mailto:");
 
         if !mailbox.contains('@') {
             return Err(protocol_error(format!(
@@ -57,6 +57,7 @@ impl Recipient {
 }
 
 /// A session with one relay, greeted once and kept between messages.
+#[derive(Debug)]
 pub struct Session {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
