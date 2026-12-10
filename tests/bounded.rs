@@ -8,6 +8,10 @@
 //!
 //! One test in a program of its own: the allocator's count is the whole
 //! process's, so nothing runs beside it.
+#![expect(
+    clippy::expect_used,
+    reason = "a test program: a step that fails is the test's failure, said where it failed"
+)]
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpListener;

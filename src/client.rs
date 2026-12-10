@@ -39,7 +39,7 @@ impl Recipient {
     ///
     /// Where the target is not a mailbox. `mailto:` is optional; an `@` is not.
     pub fn parse(target: &str) -> Result<Self> {
-        let mailbox = target.strip_prefix("mailto:").unwrap_or(target);
+        let mailbox = target.trim_prefix("mailto:");
 
         if !mailbox.contains('@') {
             return Err(protocol_error(format!(
@@ -57,6 +57,7 @@ impl Recipient {
 }
 
 /// A session with one relay, greeted once and kept between messages.
+#[derive(Debug)]
 pub struct Session {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
@@ -114,14 +115,16 @@ impl Session {
         recipient: &Recipient,
         outgoing: &Outgoing<'_>,
     ) -> Result<Result<()>> {
+        let mail = format!("MAIL FROM:<{from}>");
+        let rcpt = format!("RCPT TO:<{}>", recipient.mailbox());
         let steps = [
-            (format!("MAIL FROM:<{from}>"), 250, "MAIL FROM"),
-            (format!("RCPT TO:<{}>", recipient.mailbox()), 250, "RCPT TO"),
-            ("DATA".to_string(), 354, "DATA"),
+            (mail.as_str(), 250, "MAIL FROM"),
+            (rcpt.as_str(), 250, "RCPT TO"),
+            ("DATA", 354, "DATA"),
         ];
-        for (command, wanted, step) in &steps {
+        for (command, wanted, step) in steps {
             say(&mut self.writer, command)?;
-            if let Err(refused) = judged(&mut self.reader, *wanted, step)? {
+            if let Err(refused) = judged(&mut self.reader, wanted, step)? {
                 return Ok(Err(self.reset(refused)));
             }
         }
@@ -149,10 +152,15 @@ impl Session {
 }
 
 impl Drop for Session {
-    /// Say goodbye. The reply is not waited for: every message the session
-    /// carried was answered already, and nothing is left to report.
+    /// Say goodbye, never waiting: the socket stops blocking first, so a
+    /// `QUIT` the operating system cannot take at once is not said, and the
+    /// reply is not read. Every message the session carried was answered
+    /// already, and nothing is left to report; a relay ends a session whose
+    /// client is gone on its own.
     fn drop(&mut self) {
-        drop(say(&mut self.writer, "QUIT"));
+        if self.writer.set_nonblocking(true).is_ok() {
+            drop(say(&mut self.writer, "QUIT"));
+        }
     }
 }
 

@@ -1,4 +1,9 @@
 #![forbid(unsafe_code)]
+// It reads bytes a Party sent: SMTP commands, replies and message data.
+#![cfg_attr(
+    not(test),
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
+)]
 
 //! Streams that arrive as mail. One message body is one Stream.
 //!
@@ -59,7 +64,9 @@ use transport::loopback::{FarEnd, LOOPBACK_TIMEOUT, Loopback};
 #[cfg(feature = "default")]
 use transport::serving::Serving;
 #[cfg(feature = "default")]
-use transport::{ArrivalIdentity, Arrived, Configured, Directions, Pool, Transport};
+use transport::{
+    ArrivalIdentity, Arrived, Configured, Directions, Pool, Transport, configured::Keeping,
+};
 #[cfg(feature = "default")]
 use transport::{destination, socket};
 #[cfg(feature = "default")]
@@ -71,6 +78,7 @@ use crate::client::{Recipient, Session};
 use crate::receiving::Client;
 
 #[cfg(feature = "default")]
+#[derive(Debug)]
 pub struct SmtpTransport {
     bind: String,
     relay: String,
@@ -102,12 +110,14 @@ impl SmtpTransport {
         }
     }
 
-    /// A sending transport, relaying through one server as one sender.
+    /// A sending transport, relaying through one server as one sender: at
+    /// port 25 where `relay` names none.
     #[must_use]
     pub fn sending(relay: impl Into<String>, from: impl Into<String>) -> Self {
+        let relay: String = relay.into();
         Self {
             bind: String::new(),
-            relay: relay.into(),
+            relay: with_default_port(&relay, 25),
             from: from.into(),
             to: String::new(),
             timeout: None,
@@ -182,10 +192,9 @@ impl Transport for SmtpTransport {
     /// permanent on a `5xx` — and keeps the session.
     fn send_from(&self, target: &str, outgoing: transport::Outgoing<'_>) -> Result<()> {
         let recipient = Recipient::parse(destination::named(target).unwrap_or(&self.to))?;
-        let address = with_default_port(&self.relay, 25);
         self.sessions.exchange(
-            address.as_str(),
-            || Session::open(&address, self.timeout),
+            self.relay.as_str(),
+            || Session::open(&self.relay, self.timeout),
             |session| session.deliver(&self.from, &recipient, &outgoing),
         )?
     }
@@ -215,24 +224,14 @@ impl Configured for SmtpTransport {
         })
     }
 
-    /// Each client's turn on a Receive Location taking at most `turn`: one
-    /// command, or one message's `DATA` to its end.
-    fn turning_within(mut self, turn: Duration) -> Self {
-        self.serving = self.serving.turning_within(turn);
-        self
-    }
-
-    /// Each callers turn on a Receive Location counted on clock.
-    fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {
-        self.serving = self.serving.timed_by(clock);
-        self
-    }
-
     /// The listener every receive takes from, bound where a Receive
-    /// Location listens for clients.
-    fn listening(&self) -> Result<Option<&str>> {
-        self.serving.bound(|| self.bind()).map(Some)
-    }
+    /// Location listens for clients, and each client's turn on it: one
+    /// command, or one message's `DATA` to its end.
+    const KEPT: Option<Keeping<Self>> = Some(Keeping {
+        kept: |me| &me.serving,
+        kept_mut: |me| &mut me.serving,
+        bind: Self::bind,
+    });
 }
 
 #[cfg(feature = "default")]
@@ -273,6 +272,7 @@ impl Loopback for SmtpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
     use transport::payload::edge_payloads;
     use xcore::settings::Applies;
 
@@ -502,9 +502,9 @@ mod tests {
     #[test]
     fn the_loopback_returns_the_edge_payloads_whole() {
         let smtp = SmtpTransport::loopback();
-        assert!(smtp.ceiling().is_none());
+        assert_matches!(smtp.ceiling(), None);
         for (name, bytes) in edge_payloads() {
-            assert!(smtp.refuses(&bytes).is_none(), "{name}");
+            assert_matches!(smtp.refuses(&bytes), None, "{name}");
             assert_eq!(smtp.round(&bytes).expect(name).bytes, bytes, "{name}");
         }
     }

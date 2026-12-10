@@ -48,6 +48,7 @@ pub const fn reply(verdict: Verdict) -> &'static str {
 
 /// One client's connection, kept between its messages, each read within
 /// its turn.
+#[derive(Debug)]
 pub struct Client {
     reader: BufReader<Within>,
     writer: TcpStream,
@@ -99,7 +100,7 @@ impl Client {
                 });
                 let arrived =
                     Arrived::whole(format!("smtp://{}", self.peer), bytes, acknowledgement)
-                        .from_peer(self.peer);
+                        .observing_peer(self.peer);
                 Ok(Turn::Taken(match self.from.take() {
                     Some(from) => arrived.observing(SMTP_MAIL_FROM, from),
                     None => arrived,
