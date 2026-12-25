@@ -22,7 +22,7 @@ use std::time::Duration;
 use transport::error::{Result, classify, protocol_error};
 use transport::pool::quiet;
 use transport::socket;
-use transport::stuffed::Stuffing;
+use transport::stuffed::{Framing, OCTETS, Stuffing};
 use transport::{Outgoing, Pooled};
 
 use super::session::{expect, judged, say};
@@ -61,6 +61,7 @@ impl Recipient {
 pub struct Session {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
+    framing: Framing,
     /// Whether the last transaction left the session able to carry the
     /// next: not where its `RSET` failed.
     open: bool,
@@ -90,10 +91,20 @@ impl Session {
         let (mut reader, mut writer) = socket::split(socket::connect_tcp(address, timeout)?)?;
         expect(&mut reader, 220, "the greeting")?;
         say(&mut writer, "EHLO xmip")?;
-        expect(&mut reader, 250, "EHLO")?;
+        let reply = super::session::expect_text(&mut reader, 250, "EHLO")?;
+        let framing = if reply.lines().skip(1).any(|line| {
+            line.strip_prefix("250-")
+                .or_else(|| line.strip_prefix("250 "))
+                .is_some_and(|keyword| keyword.eq_ignore_ascii_case(OCTETS))
+        }) {
+            Framing::Octets
+        } else {
+            Framing::Mail
+        };
         Ok(Self {
             reader,
             writer,
+            framing,
             open: true,
         })
     }
@@ -117,10 +128,14 @@ impl Session {
     ) -> Result<Result<()>> {
         let mail = format!("MAIL FROM:<{from}>");
         let rcpt = format!("RCPT TO:<{}>", recipient.mailbox());
+        let data = match self.framing {
+            Framing::Mail => "DATA",
+            Framing::Octets => OCTETS,
+        };
         let steps = [
             (mail.as_str(), 250, "MAIL FROM"),
             (rcpt.as_str(), 250, "RCPT TO"),
-            ("DATA", 354, "DATA"),
+            (data, 354, data),
         ];
         for (command, wanted, step) in steps {
             say(&mut self.writer, command)?;
@@ -128,7 +143,7 @@ impl Session {
                 return Ok(Err(self.reset(refused)));
             }
         }
-        if let Err(broken) = body(&mut self.writer, outgoing) {
+        if let Err(broken) = body(&mut self.writer, outgoing, self.framing) {
             // A DATA that never ends is no message (RFC 5321 section 3.8),
             // and whatever is said after it — a QUIT — would be read as
             // part of it: the session is cut off where it broke.
@@ -167,11 +182,11 @@ impl Drop for Session {
 /// The message itself as one dot-stuffed block, bytes as they are, the
 /// terminator after (`transport::stuffed`, since 2026-09-10), stuffed as
 /// the Message is read, a piece at a time (since 2026-12-02).
-fn body(stream: &mut impl Write, outgoing: &Outgoing<'_>) -> Result<()> {
+fn body(stream: &mut impl Write, outgoing: &Outgoing<'_>, framing: Framing) -> Result<()> {
     let mut stuffing = Stuffing::new(BufWriter::new(stream));
     outgoing.write_to(&mut stuffing)?;
     stuffing
-        .end()
+        .finish(framing)
         .and_then(|mut buffered| buffered.flush())
         .map_err(|e| classify("writing the message data", &e))
 }
@@ -209,7 +224,7 @@ mod tests {
     fn the_body_is_one_block_ended_by_the_terminator() {
         let mut written = Vec::new();
         let message = Outgoing::held(b"Subject: one\r\n\r\nhello");
-        body(&mut written, &message).expect("written");
+        body(&mut written, &message, Framing::Mail).expect("written");
 
         assert_eq!(written, b"Subject: one\r\n\r\nhello\r\n.\r\n");
     }
@@ -217,7 +232,12 @@ mod tests {
     #[test]
     fn a_leading_period_is_stuffed_so_it_does_not_end_the_message() {
         let mut written = Vec::new();
-        body(&mut written, &Outgoing::held(b"one\r\n.hidden")).expect("written");
+        body(
+            &mut written,
+            &Outgoing::held(b"one\r\n.hidden"),
+            Framing::Mail,
+        )
+        .expect("written");
 
         assert_eq!(written, b"one\r\n..hidden\r\n.\r\n");
     }
@@ -241,7 +261,7 @@ mod tests {
                 Ok(Box::new(std::io::Cursor::new(read.clone())))
             });
             let mut written = Vec::new();
-            body(&mut written, &streamed).expect("written");
+            body(&mut written, &streamed, Framing::Mail).expect("written");
             assert!(written[at..].starts_with(b"\r\n.."), "cut at {at}");
             assert!(written == transport::stuffed::stuff(&bytes), "cut at {at}");
         }

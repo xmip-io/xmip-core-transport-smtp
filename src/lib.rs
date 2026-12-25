@@ -484,7 +484,7 @@ mod tests {
                 "EHLO", "MAIL", "RCPT", "RSET", "MAIL", "RCPT", "DATA", "QUIT"
             ]
         );
-        assert_eq!(data, b"second");
+        assert_eq!(data, b"second\r\n");
     }
 
     #[test]

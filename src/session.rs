@@ -61,7 +61,7 @@ pub fn read_reply(reader: &mut impl BufRead) -> Result<(u16, String)> {
 /// Where the server answered anything else. **SMTP runs the opposite way round
 /// from HTTP**: 4xx is the transient failure and 5xx is the permanent one.
 pub fn expect(reader: &mut impl BufRead, wanted: u16, step: &str) -> Result<()> {
-    judged(reader, wanted, step)?
+    expect_text(reader, wanted, step).map(drop)
 }
 
 /// Read one reply and judge it: `Ok(Ok(()))` where the server answered
@@ -73,10 +73,18 @@ pub fn expect(reader: &mut impl BufRead, wanted: u16, step: &str) -> Result<()> 
 ///
 /// Where the connection closed mid-reply, or a line carried no reply code.
 pub fn judged(reader: &mut impl BufRead, wanted: u16, step: &str) -> Result<Result<()>> {
+    Ok(reply_text(reader, wanted, step)?.map(drop))
+}
+
+pub(crate) fn expect_text(reader: &mut impl BufRead, wanted: u16, step: &str) -> Result<String> {
+    reply_text(reader, wanted, step)?
+}
+
+fn reply_text(reader: &mut impl BufRead, wanted: u16, step: &str) -> Result<Result<String>> {
     let (code, text) = read_reply(reader)?;
 
     if code == wanted {
-        return Ok(Ok(()));
+        return Ok(Ok(text));
     }
 
     Ok(Err(TransportError {
@@ -140,6 +148,6 @@ mod tests {
     fn data_ends_at_a_lone_period() {
         let data = read_data(&mut &b"one\r\ntwo\r\n.\r\n"[..]).expect("read");
 
-        assert_eq!(data, b"one\r\ntwo");
+        assert_eq!(data, b"one\r\ntwo\r\n");
     }
 }

@@ -69,7 +69,7 @@ fn stuffed() -> (u64, [u8; 32]) {
         digested.write_all(b".").expect("digested");
         digested.write_all(LINE).expect("digested");
     }
-    digested.write_all(TERMINATOR).expect("digested");
+    digested.write_all(b".\r\n").expect("digested");
     digested.finish()
 }
 

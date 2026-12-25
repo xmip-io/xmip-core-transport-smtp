@@ -2,6 +2,18 @@
 
 SMTP transport: the Simple Mail Transfer Protocol, one mail body one Stream, the envelope addressing. A Receive Location is a mail server clients hand messages to; a Send Location hands each Message to a relay as one mail transaction. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
 
+## Mail lines and exact Streams
+
+Standard `DATA` preserves the final CRLF. Sending completes an unfinished
+last line once. An empty Stream has no data lines. A dot at the start of
+a line is doubled on the wire.
+
+An Xmip relay advertises `X-XMIP-OCTETS` in its `EHLO` reply. Only when
+offered, the sending Location selects that command in place of `DATA`.
+The octet block adds a separate CRLF before the dot line and removes it
+on receipt. Arbitrary Stream bytes survive, including a missing final
+line ending. A standard client can still choose `DATA` on the same relay.
+
 ## Receiving
 
 A Receive Location keeps its listener, bound as its transport is opened (`Configured::listening`), so a client that connects between two receives is queued and taken by the next. It keeps each client's connection too (`transport::serving::Serving`), so a client that sends several messages in one session has each taken by a receive. An arrival names its peer's address and the reverse-path the envelope's `MAIL FROM` gave, for the identity gates (`context::property`). Each command line is read by `net::read::line` in [xmip-core-library-net](https://github.com/xmip-io/xmip-core-library-net), under its ceiling and refused where it is not UTF-8.

@@ -14,6 +14,7 @@ use transport::taken::Taken;
 use context::property::SMTP_MAIL_FROM;
 
 use super::session::{read_data, say};
+use transport::stuffed::{Framing, OCTETS};
 
 /// What one command came to.
 #[derive(Debug)]
@@ -127,12 +128,18 @@ fn answer(
     match verb {
         "" => Ok(Next::Continue),
         "HELO" => say(stream, "250 xmip").map(|()| Next::Continue),
-        "EHLO" => say(stream, "250-xmip\r\n250 8BITMIME").map(|()| Next::Continue),
+        "EHLO" => say(stream, &format!("250-xmip\r\n250-{OCTETS}\r\n250 8BITMIME"))
+            .map(|()| Next::Continue),
         "MAIL" => say(stream, "250 ok").map(|()| Next::Mail(reverse_path(command))),
         "RCPT" | "RSET" | "NOOP" => say(stream, "250 ok").map(|()| Next::Continue),
-        "DATA" => {
+        "DATA" | OCTETS => {
             say(stream, "354 end with a line containing only a period")?;
-            Ok(Next::Data(read_data(reader)?))
+            let bytes = if verb == OCTETS {
+                Framing::Octets.read(reader, net::MAX_BODY)?
+            } else {
+                read_data(reader)?
+            };
+            Ok(Next::Data(bytes))
         }
         "QUIT" => {
             // A client that hangs up without waiting for the goodbye is rude,
@@ -184,7 +191,7 @@ mod tests {
               QUIT\r\n",
         );
 
-        assert_eq!(bytes, b"Subject: one");
+        assert_eq!(bytes, b"Subject: one\r\n");
         assert!(said.contains("354 "), "the client was told to send data");
         assert!(said.contains("221 closing"));
     }
@@ -195,7 +202,7 @@ mod tests {
         // be losing an accepted Message, which ADR-0013 forbids.
         let (bytes, _) = converse_with(b"DATA\r\nSubject: one\r\n.\r\n");
 
-        assert_eq!(bytes, b"Subject: one");
+        assert_eq!(bytes, b"Subject: one\r\n");
     }
 
     #[test]
@@ -203,7 +210,7 @@ mod tests {
         let (bytes, said) = converse_with(b"WIBBLE\r\nDATA\r\nx\r\n.\r\nQUIT\r\n");
 
         assert!(said.contains("502 not implemented"));
-        assert_eq!(bytes, b"x", "the session carried on to deliver");
+        assert_eq!(bytes, b"x\r\n", "the session carried on to deliver");
     }
 
     #[test]
