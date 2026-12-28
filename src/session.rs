@@ -7,6 +7,7 @@ use std::io::{BufRead, Write};
 
 use net::{MAX_BODY, read, reply};
 use transport::error::{Result, TransportError, classify, protocol_error};
+use transport::one_line::one_line;
 
 /// Write one command or reply, terminated as the protocol requires, in one
 /// write: on a socket with Nagle's algorithm off, one segment, not the line
@@ -14,8 +15,10 @@ use transport::error::{Result, TransportError, classify, protocol_error};
 ///
 /// # Errors
 ///
-/// Where the connection could not be written to.
+/// Where `line` holds a line end or a NUL, and nothing is written, or the
+/// connection could not be written to.
 pub fn say(stream: &mut impl Write, line: &str) -> Result<()> {
+    one_line(line.as_bytes(), "an smtp line")?;
     let mut said = String::with_capacity(line.len().saturating_add(2));
     said.push_str(line);
     said.push_str("\r\n");
@@ -117,6 +120,15 @@ mod tests {
         assert_eq!(code, 250);
         assert_eq!(text, "250-xmip\n250-8BITMIME\n250 SIZE");
         assert!(reader.is_empty(), "the whole reply was consumed");
+    }
+
+    #[test]
+    fn a_command_carrying_another_is_refused_and_nothing_is_written() {
+        let mut written = Vec::new();
+        let from = "MAIL FROM:<a@b>\r\nRCPT TO:<c@d>";
+        let refused = say(&mut written, from).expect_err("two commands");
+        assert!(!refused.retryable);
+        assert_eq!(written, b"");
     }
 
     #[test]

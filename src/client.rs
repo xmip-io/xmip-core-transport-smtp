@@ -20,6 +20,7 @@ use std::net::{Shutdown, TcpStream};
 use std::time::Duration;
 
 use transport::error::{Result, classify, protocol_error};
+use transport::one_line::one_line;
 use transport::pool::quiet;
 use transport::socket;
 use transport::stuffed::{Framing, OCTETS, Stuffing};
@@ -37,7 +38,8 @@ pub struct Recipient(String);
 impl Recipient {
     /// # Errors
     ///
-    /// Where the target is not a mailbox. `mailto:` is optional; an `@` is not.
+    /// Where the target is not a mailbox. `mailto:` is optional; an `@` is
+    /// not, and a line end would start a command of its own.
     pub fn parse(target: &str) -> Result<Self> {
         let mailbox = target.trim_prefix("mailto:");
 
@@ -46,6 +48,8 @@ impl Recipient {
                 "an smtp target must be a mailbox — got {target}"
             )));
         }
+
+        one_line(mailbox.as_bytes(), "an smtp mailbox")?;
 
         Ok(Self(mailbox.to_string()))
     }
@@ -183,10 +187,10 @@ impl Drop for Session {
 /// terminator after (`transport::stuffed`, since 2026-09-10), stuffed as
 /// the Message is read, a piece at a time (since 2026-12-02).
 fn body(stream: &mut impl Write, outgoing: &Outgoing<'_>, framing: Framing) -> Result<()> {
-    let mut stuffing = Stuffing::new(BufWriter::new(stream));
+    let mut stuffing = Stuffing::new(BufWriter::new(stream), framing);
     outgoing.write_to(&mut stuffing)?;
     stuffing
-        .finish(framing)
+        .end()
         .and_then(|mut buffered| buffered.flush())
         .map_err(|e| classify("writing the message data", &e))
 }
@@ -218,6 +222,10 @@ mod tests {
         let failure = Recipient::parse("127.0.0.1:25").expect_err("not a mailbox");
 
         assert!(!failure.retryable);
+
+        let smuggled = "a@example.com>\r\nRCPT TO:<b@example.com";
+        let failure = Recipient::parse(smuggled).expect_err("two commands");
+        assert!(!failure.retryable, "{failure}");
     }
 
     #[test]

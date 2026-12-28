@@ -128,7 +128,9 @@ fn answer(
     match verb {
         "" => Ok(Next::Continue),
         "HELO" => say(stream, "250 xmip").map(|()| Next::Continue),
-        "EHLO" => say(stream, &format!("250-xmip\r\n250-{OCTETS}\r\n250 8BITMIME"))
+        "EHLO" => ["250-xmip", &format!("250-{OCTETS}"), "250 8BITMIME"]
+            .iter()
+            .try_for_each(|line| say(stream, line))
             .map(|()| Next::Continue),
         "MAIL" => say(stream, "250 ok").map(|()| Next::Mail(reverse_path(command))),
         "RCPT" | "RSET" | "NOOP" => say(stream, "250 ok").map(|()| Next::Continue),

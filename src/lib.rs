@@ -185,6 +185,10 @@ impl Transport for SmtpTransport {
         )
     }
 
+    fn taking(&self) -> transport::Taking {
+        transport::Taking::Whole("the DATA block is read whole before its client is answered")
+    }
+
     /// One mail transaction on the session kept with the relay, or a new
     /// one greeted for it, to the mailbox `target` names, or the Location's
     /// `to` where it names none, its `DATA` stuffed as the Message is read.
